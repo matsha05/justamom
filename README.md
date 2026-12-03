@@ -77,6 +77,7 @@ Notes:
 
 - Core page copy lives in `content/site.ts`.
 - Notes live in `content/notes/*.mdx` with frontmatter `title`, `date`, and `excerpt`.
+- See [Automatic newsletter publishing](docs/automatic-notes.md) for one-time activation and how to check a sent edition on the public site.
 - Note creation steps are documented in `.agent/workflows/add-note.md`.
 - Speaking topic illustration prompts live in `docs/speaking-image-prompts.md`.
 - Site images live in `public/images`.

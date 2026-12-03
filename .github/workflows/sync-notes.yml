@@ -1,0 +1,92 @@
+name: Publish sent newsletter notes
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-sent-newsletter-notes
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'matsha05/justamom' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Find sent notes
+        env:
+          MAILERLITE_API_TOKEN: ${{ secrets.MAILERLITE_API_TOKEN }}
+          NOTES_VERIFY_MANIFEST: ${{ runner.temp }}/notes-to-verify.json
+        run: node scripts/sync-newsletter-notes.mjs
+
+      - name: Stage new notes and check scope
+        id: changes
+        shell: bash
+        run: |
+          git diff --exit-code
+          git diff --cached --exit-code
+          while IFS= read -r -d '' path; do
+            if [[ ! "$path" =~ ^content/notes/[a-z0-9]+(-[a-z0-9]+)*\.mdx$ || -L "$path" ]]; then
+              echo "Importer created an unexpected path."
+              exit 1
+            fi
+            git add -- "$path"
+          done < <(git ls-files --others --exclude-standard -z)
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "new_notes=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new_notes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate website with new notes
+        if: steps.changes.outputs.new_notes == 'true'
+        env:
+          NEXT_PUBLIC_SITE_URL: https://www.lizishaw.com
+          FORMSPREE_ENDPOINT: http://127.0.0.1:9/preview-only
+          MAILER_LITE_API_KEY: build-only
+          MAILERLITE_GROUP_ID: build-only
+        run: |
+          npm test
+          npm run build
+
+      - name: Publish new notes through the existing site
+        if: steps.changes.outputs.new_notes == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Match Lizi's existing GitHub/Vercel author identity.
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit --author='Lizi Shaw <325069618+lizicshaw@users.noreply.github.com>' -m 'Publish sent newsletter notes'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main
+
+      - name: Verify published notes on the public website
+        env:
+          NOTES_VERIFY_MANIFEST: ${{ runner.temp }}/notes-to-verify.json
+        run: node scripts/verify-newsletter-notes.mjs
+
+      - name: Report notes needing attention
+        if: always()
+        env:
+          NOTES_VERIFY_MANIFEST: ${{ runner.temp }}/notes-to-verify.json
+        run: |
+          if [[ -f "$NOTES_VERIFY_MANIFEST.errors" ]]; then
+            jq -r '.[]' "$NOTES_VERIFY_MANIFEST.errors"
+            jq -e 'length == 0' "$NOTES_VERIFY_MANIFEST.errors" >/dev/null
+          fi
