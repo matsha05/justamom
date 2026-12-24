@@ -56,16 +56,19 @@ jobs:
             echo "new_notes=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Validate website with new notes
+      - name: Test website with new notes
+        if: steps.changes.outputs.new_notes == 'true'
+        run: npm test
+
+      # The disabled delivery endpoint is for the build only. Form tests mock delivery.
+      - name: Build website with new notes
         if: steps.changes.outputs.new_notes == 'true'
         env:
           NEXT_PUBLIC_SITE_URL: https://www.lizishaw.com
           FORMSPREE_ENDPOINT: http://127.0.0.1:9/preview-only
           MAILER_LITE_API_KEY: build-only
           MAILERLITE_GROUP_ID: build-only
-        run: |
-          npm test
-          npm run build
+        run: npm run build
 
       - name: Publish new notes through the existing site
         if: steps.changes.outputs.new_notes == 'true'
